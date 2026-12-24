@@ -1,6 +1,6 @@
 [project]
 name = "similarpanda"
-version = "0.2.0"
+version = "0.3.0"
 description = "A tool to compare differences between dataframes and create a differences report in Excel"
 readme = "README.md"
 license = "MIT"

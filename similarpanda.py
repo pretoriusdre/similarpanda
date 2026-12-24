@@ -12,7 +12,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 import pandas as pd
 import numpy as np
 from datetime import date
-import os # Used in the interface file
+import os
 from pathlib import Path
 
 START_ROW = 8
@@ -172,6 +172,12 @@ class SimilarPanda:
                 column += 1
             return get_column_letter(column) + str(row)
 
+        def set_value(cell, value):
+            """ Writes a value from the input data, keeping text such as '=1+1' as text"""
+            cell.value = value
+            if cell.data_type == 'f':
+                cell.data_type = 's'
+
         cols = self.df_changes.columns
         wb = Workbook()
         ws1 = wb.active
@@ -179,7 +185,7 @@ class SimilarPanda:
 
         for col_index, col in enumerate(cols):
             cell = ws1.cell(column=(col_index + START_COL), row=START_ROW)
-            cell.value = str(col)  # Excel table headers must be text
+            set_value(cell, str(col))  # Excel table headers must be text
             if col in self.added_cols:
                 cell.style = 'Good'
             if col in self.deleted_cols:
@@ -192,7 +198,7 @@ class SimilarPanda:
                 if type(val_to_print) == dict:
                     val_to_print = str(val_to_print).replace('},', '},\n')
                 cell = ws1.cell(column=(col_index + START_COL), row=(row_index + START_ROW + 1))
-                cell.value = val_to_print
+                set_value(cell, val_to_print)
                 if col in record['Value changes'].keys():
                     cell.style = 'Neutral'
 
@@ -215,10 +221,10 @@ class SimilarPanda:
         for col_ref in range(2, 6):
             ws1.cell(column=col_ref, row=2).style = 'Headline 1'
         ws1.cell(column=2, row=3).value = 'New:'
-        ws1.cell(column=3, row=3).value = self.df_new_title
+        set_value(ws1.cell(column=3, row=3), self.df_new_title)
 
         ws1.cell(column=2, row=4).value = 'Old:'
-        ws1.cell(column=3, row=4).value = self.df_old_title
+        set_value(ws1.cell(column=3, row=4), self.df_old_title)
 
         ws1.cell(column=2, row=5).value = 'Generated:'
         ws1.cell(column=3, row=5).value = date.today().strftime("%Y-%m-%d")
@@ -268,6 +274,15 @@ def get_all_tables_in_excel(filename):
     return mapping
 
 
+def open_file(path):
+    """ A helper function to open a file in its default program.
+    This is only supported on Windows. On other systems, the location is printed instead."""
+    if hasattr(os, 'startfile'):
+        os.startfile(path)
+    else:
+        print(f'File saved to {path}')
+
+
 def example():
     input_folder_path = Path('input')
     input_filename_old = input_folder_path / 'example-data-old.xlsx'
@@ -294,7 +309,7 @@ def example():
                       df_new_title = df_new_title,
                       df_old_title = df_old_title)
     sp.output_excel(output_path)
-    os.startfile(output_path)
+    open_file(output_path)
     print("done")
 
 if __name__ == '__main__':

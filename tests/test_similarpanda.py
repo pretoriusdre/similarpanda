@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
-from similarpanda import SimilarPanda, get_all_tables_in_excel
+from similarpanda import SimilarPanda, get_all_tables_in_excel, open_file
 
 ROOT = Path(__file__).parent.parent
 
@@ -157,3 +157,32 @@ def test_empty_tables(tmp_path, key_column, ids, new_rows, old_rows, statuses):
     # Excel tables need at least one row below the header
     ref = load_workbook(output_file).active.tables['TableDifferences'].ref
     assert ref == f'B8:E{8 + max(len(statuses), 1)}'
+
+
+def test_text_starting_with_equals_is_not_a_formula(tmp_path):
+    new = pd.DataFrame({'id': ['a'], '=1+1': ['=2+2']})
+    output_file = tmp_path / 'report.xlsx'
+
+    SimilarPanda(new, new, 'id', df_new_title='=3+3', df_old_title='=4+4').output_excel(output_file)
+
+    ws = load_workbook(output_file).active
+    assert {ref: (ws[ref].value, ws[ref].data_type) for ref in ('C3', 'C4', 'C8', 'C9')} == {
+        'C3': ('=3+3', 's'), 'C4': ('=4+4', 's'), 'C8': ('=1+1', 's'), 'C9': ('=2+2', 's')}
+    assert ws['B6'].data_type == 'f'  # The link to the project is still a formula
+
+
+def test_open_file_on_windows(monkeypatch):
+    opened = []
+    monkeypatch.setattr('os.startfile', opened.append, raising=False)
+
+    open_file('report.xlsx')
+
+    assert opened == ['report.xlsx']
+
+
+def test_open_file_on_other_systems(monkeypatch, capsys):
+    monkeypatch.delattr('os.startfile', raising=False)
+
+    open_file('report.xlsx')
+
+    assert 'report.xlsx' in capsys.readouterr().out
