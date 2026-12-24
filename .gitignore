@@ -7,9 +7,6 @@ output/*
 !output/example_output_differences.xlsx
 
 
-poetry.lock
-
-
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
