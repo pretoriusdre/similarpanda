@@ -14,13 +14,24 @@ This is helpful in a workplace setting where you might need to compare different
 
 ## Installation
 
+Requires Python 3.12 or later. This project uses [uv](https://docs.astral.sh/uv/getting-started/installation/) to manage its environment and dependencies. From the project folder:
+
 ```bash
-pip install requirements.txt
+uv sync
 ```
-If you are using a package manager such as [Poetry](https://python-poetry.org/docs/#installation), you can create an environment to maintain a separate virtual environment:
+
+This creates a virtual environment in `.venv` with the locked dependencies, including the Jupyter kernel used by the notebook. To leave out the Jupyter kernel, use `uv sync --no-dev`.
+
+To run the included example, which saves a report to the `output` folder and opens it if you're on Windows:
+
 ```bash
-# If required, follow the guide to install Poetry. Then:
-poetry install
+uv run similarpanda.py
+```
+
+If you don't use uv, you can install the module with pip instead:
+
+```bash
+pip install .
 ```
 
 ## Usage
@@ -38,16 +49,16 @@ sp.output_excel('differences_report.xlsx')
 
 - `new`: DataFrame (latest version)
 - `old`: DataFrame (previous version)
-- `key_column` (optional): A common column for row matching; otherwise, rows are matched by position.
+- `key_column` (optional): A common column for row matching; otherwise, rows are matched by position. Each key must be unique within each DataFrame, or a `ValueError` is raised.
 
 ### Returns
 
 - A `SimilarPanda` object.
-- Use `similarpanda.output_excel('filename.xlsx')` to generate an Excel report.
+- Use `sp.output_excel('filename.xlsx')` to generate an Excel report.
 
 ## Helper Jupyter Notebook
 
-A Jupyter Notebook interface (`similarpanda_interface.ipynb`) is included, allowing users to:
+A Jupyter Notebook interface (`similarpanda interface.ipynb`) is included, allowing users to:
 
 - Load data from structured ("CTRL-T") tables in two Excel files.
 - Load data from the clipboard.
@@ -57,6 +68,15 @@ A Jupyter Notebook interface (`similarpanda_interface.ipynb`) is included, allow
 
 ![Example output](example.png)
 
+## Development
+
+Run the tests with:
+
+```bash
+uv run pytest
+```
+
+Changes in each version are listed in the [changelog](CHANGELOG.md).
 
 ## License
 
