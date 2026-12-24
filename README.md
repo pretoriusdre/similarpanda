@@ -49,7 +49,7 @@ sp.output_excel('differences_report.xlsx')
 
 - `new`: DataFrame (latest version)
 - `old`: DataFrame (previous version)
-- `key_column` (optional): A common column for row matching; otherwise, rows are matched by position.
+- `key_column` (optional): A common column for row matching; otherwise, rows are matched by position. Each key must be unique within each DataFrame, or a `ValueError` is raised.
 
 ### Returns
 

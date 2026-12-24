@@ -16,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+    "pytest>=8",
 ]
 
 [build-system]

@@ -25,8 +25,8 @@ class SimilarPanda:
     Inputs:
         new: DataFrame
         old: DataFrame
-        key_column: A reference to a common DataFrame column. If omitted, the
-            data will be matched on the row position.
+        key_column: A reference to a common DataFrame column, with a unique value
+            in each row. If omitted, the data will be matched on the row position.
 
     Returns:
         Use output_excel to generate an Excel report.
@@ -53,6 +53,7 @@ class SimilarPanda:
         new: new dataframe
         old: old dataframe
         key_column: a column which is used to to match the data rows. If omitted, the rows will be matched by position.
+            Raises a ValueError if a key is repeated in either dataframe.
         
         Returns:
         A dataframe with two columns to describe the changed cells across each row.
@@ -64,6 +65,22 @@ class SimilarPanda:
         
         new = new.copy()
         old = old.copy()
+
+        def check_keys_are_unique(df, name):
+            """ A helper function to reject repeated keys, as their rows can't be matched reliably.
+            More than one blank key also counts as repeated, because blanks match each other."""
+            keys = df[key_column]
+            blank = keys.isna()
+            repeated = keys[keys.duplicated() & ~blank].unique().tolist()
+            if blank.sum() > 1:
+                repeated.append('(blank)')
+            if repeated:
+                examples = ', '.join(str(key) for key in repeated[:5])
+                raise ValueError(
+                    f"Key column '{key_column}' has repeated values in the '{name}' data, "
+                    f"for example: {examples}. Use a column with unique values, "
+                    "or omit key_column to match rows by position."
+                    )
 
         def get_row_status(record):
             """ A helper function to create a summary of whether a row has changed.
@@ -95,6 +112,10 @@ class SimilarPanda:
                         changes_dict[col] = {old_val: new_val}
             return changes_dict
 
+        if key_column is not None:
+            check_keys_are_unique(new, 'new')
+            check_keys_are_unique(old, 'old')
+
         new_cols = list(new.columns)
         old_cols = list(old.columns)
         
@@ -111,7 +132,11 @@ class SimilarPanda:
             key_column = 'row_id'
         
         df_differences = pd.merge(new, old, on=key_column, suffixes=('', '_old'), how='outer', indicator=True)
-        df_differences.drop('row_id', axis=1)
+        # The merge sorts by key, so restore the order of the new data, followed by
+        # deleted rows in the order of the old data. When matching by position, there
+        # is only one row_id column.
+        order_cols = [col for col in ('row_id', 'row_id_old') if col in df_differences.columns]
+        df_differences = df_differences.sort_values(order_cols, na_position='last', ignore_index=True)
         df_differences['Value changes'] = df_differences.apply(get_row_changes, axis=1)
         df_differences['Row status'] = df_differences.apply(get_row_status, axis=1)
         cols_to_return = new_cols
