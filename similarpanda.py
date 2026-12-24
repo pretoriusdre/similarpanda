@@ -63,9 +63,6 @@ class SimilarPanda:
         # new, old are dataframes
         # key_column is a dataframe column
         
-        new = new.copy()
-        old = old.copy()
-
         def check_keys_are_unique(df, name):
             """ A helper function to reject repeated keys, as their rows can't be matched reliably.
             More than one blank key also counts as repeated, because blanks match each other."""
@@ -82,35 +79,42 @@ class SimilarPanda:
                     "or omit key_column to match rows by position."
                     )
 
-        def get_row_status(record):
-            """ A helper function to create a summary of whether a row has changed.
-            Applied to each row in the dataframe"""
-            explain = {'left_only': 'Row added', 'right_only': 'Row deleted', 'both': '-'}
-            status = explain[record['_merge']]
-            if status == '-':
-                if len(record['Value changes']) > 0:
-                    status = 'Row updated'
-            return status   
+        def match_rows():
+            """ A helper function to pair up the row positions of the new and old data.
+            Follows the order of the new data, then deleted rows in the order of the old data.
+            A position is None where the row is missing from that data."""
+            if key_column is None:
+                new_keys, old_keys = pd.Series(range(len(new))), pd.Series(range(len(old)))
+            else:
+                new_keys, old_keys = new[key_column], old[key_column]
+                # An empty column has no meaningful type, which could prevent the merge
+                if new_keys.empty:
+                    new_keys = new_keys.astype(old_keys.dtype)
+                elif old_keys.empty:
+                    old_keys = old_keys.astype(new_keys.dtype)
 
-        def get_row_changes(record):
-            """A helper function to create a dictionary describing the changes in each row.
-            Applied to each row in the dataframe"""
-            changes_dict = {}
-            for col in cols_reduced:
-                
-                old_val = None
-                if col in old_cols:
-                    old_val = record[col + '_old']
-                
-                if pd.isna(old_val):
-                    old_val = None
-                if record[col] != old_val:
-                    new_val = record[col]
-                    if pd.isna(new_val):
-                        new_val = None
-                    if (old_val is not None) or (new_val is not None):
-                        changes_dict[col] = {old_val: new_val}
-            return changes_dict
+            # Only the keys are merged. Merging the other columns could change their
+            # values (eg integers to floats) or cause clashes between column names.
+            matches = pd.merge(
+                pd.DataFrame({'key': new_keys.array, 'new_row': np.arange(len(new))}),
+                pd.DataFrame({'key': old_keys.array, 'old_row': np.arange(len(old))}),
+                on='key', how='outer'
+                ).sort_values(['new_row', 'old_row'], na_position='last')
+
+            return [
+                [None if pd.isna(row) else int(row) for row in matches[side]]
+                for side in ('new_row', 'old_row')
+                ]
+
+        def get_values(df, col, rows):
+            """ A helper function to get the values of a column at the given row positions.
+            Anything missing is returned as None"""
+            values = [None if pd.isna(value) else value for value in df[col].astype(object)]
+            return [None if row is None else values[row] for row in rows]
+
+        for col in ('Row status', 'Value changes'):
+            if col in new.columns or col in old.columns:
+                raise ValueError(f"Column '{col}' is added by the report. Rename or remove it from the input data.")
 
         if key_column is not None:
             check_keys_are_unique(new, 'new')
@@ -118,32 +122,45 @@ class SimilarPanda:
 
         new_cols = list(new.columns)
         old_cols = list(old.columns)
-        
+
         added_cols = [col for col in new_cols if col not in old_cols]
         deleted_cols = [col for col in old_cols if col not in new_cols]
 
-        #  Exclude the key column, as this will always match
-        cols_reduced = [col for col in new_cols if col != key_column]
-    
-        old['row_id'] = np.arange(old.shape[0])
-        new['row_id'] = np.arange(new.shape[0])
-        
-        if key_column is None:
-            key_column = 'row_id'
-        
-        df_differences = pd.merge(new, old, on=key_column, suffixes=('', '_old'), how='outer', indicator=True)
-        # The merge sorts by key, so restore the order of the new data, followed by
-        # deleted rows in the order of the old data. When matching by position, there
-        # is only one row_id column.
-        order_cols = [col for col in ('row_id', 'row_id_old') if col in df_differences.columns]
-        df_differences = df_differences.sort_values(order_cols, na_position='last', ignore_index=True)
-        df_differences['Value changes'] = df_differences.apply(get_row_changes, axis=1)
-        df_differences['Row status'] = df_differences.apply(get_row_status, axis=1)
-        cols_to_return = new_cols
-        cols_to_return.extend(deleted_cols)
-        cols_to_return.extend(['Row status', 'Value changes'])
-        
-        return df_differences[cols_to_return], (added_cols, deleted_cols)
+        new_rows, old_rows = match_rows()
+        value_changes = [{} for _ in new_rows]
+        columns = {}
+
+        for col in new_cols:
+            new_vals = get_values(new, col, new_rows)
+            old_vals = get_values(old, col, old_rows) if col in old_cols else [None] * len(old_rows)
+
+            if col == key_column:
+                # The key always matches, so only fill it in for the deleted rows
+                new_vals = [old_val if row is None else new_val
+                            for row, new_val, old_val in zip(new_rows, new_vals, old_vals)]
+            else:
+                for changes, new_val, old_val in zip(value_changes, new_vals, old_vals):
+                    if new_val != old_val:
+                        changes[col] = {old_val: new_val}
+            columns[col] = new_vals
+
+        for col in deleted_cols:
+            columns[col] = get_values(old, col, old_rows)
+
+        row_status = []
+        for new_row, old_row, changes in zip(new_rows, old_rows, value_changes):
+            if old_row is None:
+                row_status.append('Row added')
+            elif new_row is None:
+                row_status.append('Row deleted')
+            else:
+                row_status.append('Row updated' if changes else '-')
+
+        columns['Row status'] = row_status
+        columns['Value changes'] = value_changes
+
+        # Keep the values exactly as they are, rather than letting pandas choose a type
+        return pd.DataFrame(columns, dtype=object), (added_cols, deleted_cols)
 
     def output_excel(self, output_file, worksheet_title='Data changes'):
         """Generates an output Excel file to explain the data changes
@@ -162,7 +179,7 @@ class SimilarPanda:
 
         for col_index, col in enumerate(cols):
             cell = ws1.cell(column=(col_index + START_COL), row=START_ROW)
-            cell.value = col
+            cell.value = str(col)  # Excel table headers must be text
             if col in self.added_cols:
                 cell.style = 'Good'
             if col in self.deleted_cols:
@@ -217,7 +234,8 @@ class SimilarPanda:
             showColumnStripes=False)
 
         top_left_cell = xlref(START_ROW, START_COL, zero_indexed=False)
-        top_right_cell = xlref(START_ROW + len(self.df_changes), START_COL + len(cols) - 1, zero_indexed=False)
+        # Excel tables need at least one row below the header
+        top_right_cell = xlref(START_ROW + max(len(self.df_changes), 1), START_COL + len(cols) - 1, zero_indexed=False)
         table_ref = top_left_cell + ':' + top_right_cell
         tab = Table(displayName='TableDifferences', ref=table_ref)
         tab.tableStyleInfo = table_style    

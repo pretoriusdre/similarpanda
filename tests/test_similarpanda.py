@@ -70,3 +70,90 @@ def test_single_blank_key_is_allowed():
     changes = SimilarPanda(new, new, 'id').df_changes
 
     assert changes['Row status'].tolist() == ['-', '-']
+
+
+def test_large_integer_change_is_detected():
+    new = pd.DataFrame({'id': [1, 2], 'qty': [2**53 + 1, 5]})
+    old = pd.DataFrame({'id': [1, 3], 'qty': [2**53, 5]})
+
+    changes = SimilarPanda(new, old, 'id').df_changes
+
+    assert changes['Row status'].tolist() == ['Row updated', 'Row added', 'Row deleted']
+    assert changes['Value changes'].tolist() == [
+        {'qty': {2**53: 2**53 + 1}}, {'qty': {None: 5}}, {'qty': {5: None}}]
+
+
+@pytest.mark.parametrize('name', ['row_id', 'row_id_old', '_merge', 'key', 'new_row', 'old_row'])
+def test_column_names_do_not_clash_with_internal_names(name):
+    new = pd.DataFrame({name: ['a', 'b'], 'qty': [1, 2]})
+    old = pd.DataFrame({name: ['b', 'a'], 'qty': [2, 5]})
+
+    by_key = SimilarPanda(new, old, name).df_changes
+    by_position = SimilarPanda(new, old).df_changes
+
+    assert by_key[name].tolist() == ['a', 'b']
+    assert by_key['Row status'].tolist() == ['Row updated', '-']
+    assert by_position['Value changes'].tolist() == [
+        {name: {'b': 'a'}, 'qty': {2: 1}}, {name: {'a': 'b'}, 'qty': {5: 2}}]
+
+
+def test_column_and_same_name_with_old_suffix():
+    new = pd.DataFrame({'id': ['a'], 'X': [1], 'X_old': [2]})
+    old = pd.DataFrame({'id': ['a'], 'X': [1], 'X_old': [3]})
+
+    changes = SimilarPanda(new, old, 'id').df_changes
+
+    assert changes['Value changes'].tolist() == [{'X_old': {3: 2}}]
+
+
+@pytest.mark.parametrize('name', ['Row status', 'Value changes'])
+def test_report_column_names_are_reserved(name):
+    df = pd.DataFrame({'id': ['a'], name: ['x']})
+
+    with pytest.raises(ValueError, match=name):
+        SimilarPanda(df, df, 'id')
+
+
+def test_missing_nullable_values(tmp_path):
+    new = pd.DataFrame({'id': ['a', 'b', 'c'], 'qty': pd.array([1, None, None], dtype='Int64')})
+    old = pd.DataFrame({'id': ['a', 'b', 'c'], 'qty': pd.array([None, None, 3], dtype='Int64')})
+    output_file = tmp_path / 'report.xlsx'
+
+    sp = SimilarPanda(new, old, 'id')
+    sp.output_excel(output_file)
+
+    assert sp.df_changes['Value changes'].tolist() == [{'qty': {None: 1}}, {}, {'qty': {3: None}}]
+    assert [row[1] for row in read_report(output_file)] == ['qty', 1, None, None]
+
+
+def test_non_text_column_names(tmp_path):
+    new = pd.DataFrame({0: ['a'], 1: [2]})
+    old = pd.DataFrame({0: ['a'], 1: [3]})
+    output_file = tmp_path / 'report.xlsx'
+
+    SimilarPanda(new, old, 0).output_excel(output_file)
+
+    assert read_report(output_file) == [
+        ('0', '1', 'Row status', 'Value changes'), ('a', 2, 'Row updated', '{1: {3: 2}}')]
+
+
+@pytest.mark.parametrize('key_column', ['id', None])
+@pytest.mark.parametrize('ids', [[1, 2], ['a', 'b']])
+@pytest.mark.parametrize('new_rows, old_rows, statuses', [
+    (0, 0, []),
+    (0, 2, ['Row deleted'] * 2),
+    (2, 0, ['Row added'] * 2),
+])
+def test_empty_tables(tmp_path, key_column, ids, new_rows, old_rows, statuses):
+    def table(rows):
+        # Built from lists, as in get_all_tables_in_excel, so empty columns have no real type
+        return pd.DataFrame([[i, 5] for i in ids[:rows]], columns=['id', 'qty'])
+    output_file = tmp_path / 'report.xlsx'
+
+    sp = SimilarPanda(table(new_rows), table(old_rows), key_column)
+    sp.output_excel(output_file)
+
+    assert sp.df_changes['Row status'].tolist() == statuses
+    # Excel tables need at least one row below the header
+    ref = load_workbook(output_file).active.tables['TableDifferences'].ref
+    assert ref == f'B8:E{8 + max(len(statuses), 1)}'
