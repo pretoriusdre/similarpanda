@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.worksheet.table import Table
 
 from similarpanda import SimilarPanda, get_all_tables_in_excel, open_file
 
@@ -186,3 +187,40 @@ def test_open_file_on_other_systems(monkeypatch, capsys):
     open_file('report.xlsx')
 
     assert 'report.xlsx' in capsys.readouterr().out
+
+
+def write_table(path, rows):
+    """Save rows, including the header, as an Excel table called Table_data."""
+    wb = Workbook()
+    for row in rows:
+        wb.active.append(row)
+    wb.active.add_table(Table(displayName='Table_data', ref=wb.active.dimensions))
+    wb.save(path)
+
+
+def test_whole_numbers_stay_whole_when_a_column_has_blanks(tmp_path):
+    write_table(tmp_path / 'data.xlsx', [['id', 'qty', 'price'], [1, 6, 1.5], [None, None, None], [3, 7, 2]])
+
+    df = get_all_tables_in_excel(tmp_path / 'data.xlsx')['Table_data']
+
+    assert [repr(value) for value in df['qty']] == ['6', 'None', '7']
+    assert [repr(value) for value in df['price']] == ['1.5', 'None', '2']
+
+
+def test_loaded_number_keys_match_when_one_is_blank(tmp_path):
+    write_table(tmp_path / 'new.xlsx', [['id', 'qty'], [2, 5], [None, 6], [1, 7]])
+    write_table(tmp_path / 'old.xlsx', [['id', 'qty'], [1, 7], [2, 4]])
+    new, old = (get_all_tables_in_excel(tmp_path / name)['Table_data'] for name in ('new.xlsx', 'old.xlsx'))
+
+    changes = SimilarPanda(new, old, 'id').df_changes
+
+    assert changes['Row status'].tolist() == ['Row updated', 'Row added', '-']
+
+
+def test_loaded_number_and_text_keys_raise(tmp_path):
+    write_table(tmp_path / 'new.xlsx', [['id', 'qty'], [1, 5]])
+    write_table(tmp_path / 'old.xlsx', [['id', 'qty'], ['1', 5]])
+    new, old = (get_all_tables_in_excel(tmp_path / name)['Table_data'] for name in ('new.xlsx', 'old.xlsx'))
+
+    with pytest.raises(ValueError, match='merge'):
+        SimilarPanda(new, old, 'id')

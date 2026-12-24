@@ -269,6 +269,14 @@ def get_all_tables_in_excel(filename):
             rest = content[1:]
 
             df = pd.DataFrame(rest, columns=header)
+
+            # A blank cell makes pandas turn a column of whole numbers into decimals.
+            # In that case, keep the original values.
+            for col_index, col in enumerate(header):
+                values = [row[col_index] for row in rest]
+                if pd.api.types.is_float_dtype(df[col]) and any(isinstance(value, int) for value in values):
+                    df[col] = pd.Series(values, dtype=object)
+
             mapping[entry] = df
         
     return mapping

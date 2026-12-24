@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Repeated values in the key column, including more than one blank, now raise a `ValueError`. Previously they gave false results.
 - Input columns named `Row status` or `Value changes` now raise a `ValueError`, as the report adds columns with these names.
-- Whole numbers are no longer shown as decimals in the `Value changes` column, for example `114` instead of `114.0`.
+- Whole numbers are no longer shown as decimals in the `Value changes` column, for example `114` instead of `114.0`. `get_all_tables_in_excel` also keeps them whole when a column has blank cells.
 - All columns in `df_changes` now have the `object` type, and missing values are `None`.
 - Packaging moved from Poetry to uv, with a `uv.lock` file.
 - pandas 3 is now supported.
